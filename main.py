@@ -1,3 +1,5 @@
+import json
+import os
 import sys
 from random import randrange
 import pygame
@@ -7,21 +9,23 @@ from settings import (
     resource_path
 )
 from game import TetrisGame
-from android_lifecycle import LifecycleManager
+from android_lifecycle import LifecycleManager, is_back_event, is_edge_touch
+
+SPEED_TABLE = {'SLOW': 42, 'NORMAL': 60, 'FAST': 88}
+
 
 class App:
-    """Core running application setup wrapper."""
+    """Neon space-arcade Tetris wrapper with Main Menu, Settings, Pause & Quit."""
+
     def __init__(self):
         pygame.init()
 
-        # Use GPU-scaled FULLSCREEN logical canvas (edge-to-edge, no per-frame CPU transform.scale)
         self.screen = pygame.display.set_mode(RESOLUTION, pygame.SCALED | pygame.FULLSCREEN)
         self.window_width, self.window_height = self.screen.get_size()
         self.virtual_screen = self.screen
         self.game_screen = pygame.Surface(GAME_RESOLUTION).convert()
         self.clock = pygame.time.Clock()
 
-        # Set launcher icon
         try:
             icon_img = pygame.image.load(resource_path('img/Tetris-icon.png')).convert_alpha()
             pygame.display.set_icon(icon_img)
@@ -35,38 +39,208 @@ class App:
             self.game_bg = pygame.image.load(resource_path('img/bg2.jpg')).convert()
         except Exception:
             self.bg = pygame.Surface(RESOLUTION)
-            self.bg.fill((20, 20, 30))
+            self.bg.fill((16, 18, 32))
             self.game_bg = pygame.Surface(GAME_RESOLUTION)
-            self.game_bg.fill((5, 5, 5))
+            self.game_bg.fill((5, 5, 12))
 
         try:
             self.main_font = pygame.font.Font(resource_path('font/font.ttf'), 65)
-            self.font = pygame.font.Font(resource_path('font/font.ttf'), 45)
+            self.font = pygame.font.Font(resource_path('font/font.ttf'), 42)
+            self.small_font = pygame.font.Font(resource_path('font/font.ttf'), 28)
         except Exception:
             self.main_font = pygame.font.SysFont('sans-serif', 65, bold=True)
-            self.font = pygame.font.SysFont('sans-serif', 45)
+            self.font = pygame.font.SysFont('sans-serif', 42)
+            self.small_font = pygame.font.SysFont('sans-serif', 28)
 
         self.title_tetris = self.main_font.render('TETRIS', True, pygame.Color('darkorange'))
         self.title_score = self.font.render('score:', True, pygame.Color('green'))
         self.title_record = self.font.render('record:', True, pygame.Color('purple'))
 
+        self.settings_path = os.path.join(os.path.expanduser("~"), ".tetris_settings.json")
+        self.settings = self._load_settings()
+
         self.game = TetrisGame()
+        self.screen_state = 'MENU'  # 'MENU', 'SETTINGS', 'PLAYING', 'PAUSED', 'GAMEOVER'
+        self._settings_return = 'MENU'
+        self._buttons = {}
+
         self.lifecycle = LifecycleManager(
             has_audio=False,
-            on_pause=self.game.set_record,
+            on_pause=self._on_pause,
         )
 
+    def _load_settings(self):
+        defaults = {'speed': 'NORMAL'}
+        try:
+            if os.path.exists(self.settings_path):
+                with open(self.settings_path, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                    if data.get('speed') in SPEED_TABLE:
+                        defaults['speed'] = data['speed']
+        except Exception:
+            pass
+        return defaults
+
+    def _save_settings(self):
+        try:
+            with open(self.settings_path, 'w', encoding='utf-8') as f:
+                json.dump(self.settings, f)
+        except Exception:
+            pass
+
+    def _on_pause(self):
+        self.game.set_record()
+        self._save_settings()
+        if self.screen_state == 'PLAYING':
+            self.screen_state = 'PAUSED'
+
     def calculate_scale_and_margins(self):
-        """Calculates dynamic scale targets to eliminate layout distortion."""
         scale_width = self.window_width / RESOLUTION[0]
         scale_height = self.window_height / RESOLUTION[1]
         self.scale = min(scale_width, scale_height)
-
         self.scaled_width = int(RESOLUTION[0] * self.scale)
         self.scaled_height = int(RESOLUTION[1] * self.scale)
-
         self.margin_x = (self.window_width - self.scaled_width) // 2
         self.margin_y = (self.window_height - self.scaled_height) // 2
+
+    def _start_new_game(self):
+        self.game.reset_game()
+        self.game.animation_speed = SPEED_TABLE[self.settings['speed']]
+        self.screen_state = 'PLAYING'
+
+    def _draw_neon_btn(self, label, rect, bg=(22, 26, 48), border=(0, 215, 255), text_col=(255, 255, 255)):
+        pygame.draw.rect(self.virtual_screen, bg, rect, 0, 16)
+        pygame.draw.rect(self.virtual_screen, border, rect, 4, 16)
+        txt = self.small_font.render(label, True, text_col)
+        self.virtual_screen.blit(txt, txt.get_rect(center=rect.center))
+        self._buttons[label] = rect
+
+    def _draw_menu(self):
+        self.virtual_screen.blit(self.bg, (0, 0))
+        shade = pygame.Surface(RESOLUTION, pygame.SRCALPHA, 32)
+        shade.fill((8, 10, 24, 175))
+        self.virtual_screen.blit(shade, (0, 0))
+
+        cx = RESOLUTION[0] // 2
+        t_sh = self.main_font.render("TETRIS", True, (60, 24, 0))
+        t_fg = self.main_font.render("TETRIS", True, pygame.Color('darkorange'))
+        tr = t_fg.get_rect(center=(cx, 195))
+        self.virtual_screen.blit(t_sh, tr.move(4, 4))
+        self.virtual_screen.blit(t_fg, tr)
+
+        rec = self.small_font.render(f"RECORD: {self.game.record}", True, (220, 160, 255))
+        self.virtual_screen.blit(rec, rec.get_rect(center=(cx, 268)))
+
+        # Colorful tetromino block strip accent
+        colors = [(0, 220, 255), (255, 165, 0), (120, 255, 100), (200, 80, 255), (255, 70, 70)]
+        start_x = cx - (len(colors) * 44) // 2
+        for i, col in enumerate(colors):
+            pygame.draw.rect(self.virtual_screen, col, (start_x + i * 44, 314, 36, 36), 0, 6)
+
+        self._buttons.clear()
+        bw, bh = 420, 86
+        self._draw_neon_btn("PLAY", pygame.Rect(cx - bw // 2, 415, bw, bh), bg=(28, 70, 48), border=(80, 255, 130))
+        self._draw_neon_btn("SETTINGS", pygame.Rect(cx - bw // 2, 535, bw, bh), bg=(24, 40, 72), border=(0, 215, 255))
+        self._draw_neon_btn("QUIT", pygame.Rect(cx - bw // 2, 655, bw, bh), bg=(76, 26, 36), border=(255, 95, 110))
+
+    def _draw_settings(self):
+        self.virtual_screen.blit(self.bg, (0, 0))
+        shade = pygame.Surface(RESOLUTION, pygame.SRCALPHA, 32)
+        shade.fill((6, 8, 20, 205))
+        self.virtual_screen.blit(shade, (0, 0))
+
+        cx = RESOLUTION[0] // 2
+        panel = pygame.Rect(cx - 270, 180, 540, 560)
+        pygame.draw.rect(self.virtual_screen, (16, 20, 38), panel, 0, 20)
+        pygame.draw.rect(self.virtual_screen, (0, 215, 255), panel, 4, 20)
+
+        t = self.font.render("SETTINGS", True, pygame.Color('darkorange'))
+        self.virtual_screen.blit(t, t.get_rect(center=(cx, 255)))
+
+        self._buttons.clear()
+        bw, bh = 440, 86
+        self._draw_neon_btn(f"SPEED: {self.settings['speed']}", pygame.Rect(cx - bw // 2, 340, bw, bh))
+        self._draw_neon_btn("RESET RECORD", pygame.Rect(cx - bw // 2, 456, bw, bh), bg=(72, 28, 60), border=(220, 120, 255))
+        self._draw_neon_btn("BACK", pygame.Rect(cx - 150, 595, 300, 82), bg=(36, 42, 66), border=(255, 165, 0))
+
+    def _draw_pause(self):
+        shade = pygame.Surface(RESOLUTION, pygame.SRCALPHA, 32)
+        shade.fill((8, 10, 24, 195))
+        self.virtual_screen.blit(shade, (0, 0))
+
+        cx = RESOLUTION[0] // 2
+        t = self.main_font.render("PAUSED", True, (0, 225, 255))
+        self.virtual_screen.blit(t, t.get_rect(center=(cx, 220)))
+
+        self._buttons.clear()
+        bw, bh = 400, 80
+        self._draw_neon_btn("RESUME", pygame.Rect(cx - bw // 2, 325, bw, bh), bg=(28, 70, 48), border=(80, 255, 130))
+        self._draw_neon_btn("SETTINGS", pygame.Rect(cx - bw // 2, 428, bw, bh), bg=(24, 40, 72), border=(0, 215, 255))
+        self._draw_neon_btn("MAIN MENU", pygame.Rect(cx - bw // 2, 531, bw, bh), bg=(40, 38, 66), border=(255, 165, 0))
+        self._draw_neon_btn("QUIT", pygame.Rect(cx - bw // 2, 634, bw, bh), bg=(76, 26, 36), border=(255, 95, 110))
+
+    def _draw_gameover(self):
+        shade = pygame.Surface(RESOLUTION, pygame.SRCALPHA, 32)
+        shade.fill((8, 8, 20, 205))
+        self.virtual_screen.blit(shade, (0, 0))
+
+        cx = RESOLUTION[0] // 2
+        t = self.main_font.render("GAME OVER", True, (255, 88, 96))
+        self.virtual_screen.blit(t, t.get_rect(center=(cx, 260)))
+        sc = self.font.render(f"SCORE: {self.game.score}", True, (255, 255, 255))
+        self.virtual_screen.blit(sc, sc.get_rect(center=(cx, 355)))
+        rc = self.small_font.render(f"RECORD: {self.game.record}", True, (220, 160, 255))
+        self.virtual_screen.blit(rc, rc.get_rect(center=(cx, 415)))
+
+        self._buttons.clear()
+        bw, bh = 380, 82
+        self._draw_neon_btn("PLAY AGAIN", pygame.Rect(cx - bw // 2, 495, bw, bh), bg=(28, 70, 48), border=(80, 255, 130))
+        self._draw_neon_btn("MAIN MENU", pygame.Rect(cx - bw // 2, 602, bw, bh), bg=(24, 40, 72), border=(0, 215, 255))
+
+    def _handle_btn_tap(self, pos):
+        for label, rect in list(self._buttons.items()):
+            if rect.inflate(14, 14).collidepoint(pos):
+                if self.screen_state == 'MENU':
+                    if label == 'PLAY':
+                        self._start_new_game()
+                    elif label == 'SETTINGS':
+                        self._settings_return = 'MENU'
+                        self.screen_state = 'SETTINGS'
+                    elif label == 'QUIT':
+                        return 'quit'
+                elif self.screen_state == 'SETTINGS':
+                    if label.startswith('SPEED:'):
+                        cycle = {'SLOW': 'NORMAL', 'NORMAL': 'FAST', 'FAST': 'SLOW'}
+                        self.settings['speed'] = cycle[self.settings['speed']]
+                        self._save_settings()
+                    elif label == 'RESET RECORD':
+                        self.game.record = '0'
+                        try:
+                            p = os.path.join(os.path.expanduser("~"), ".tetris_record")
+                            if os.path.exists(p): os.remove(p)
+                        except Exception:
+                            pass
+                    elif label == 'BACK':
+                        self.screen_state = self._settings_return
+                elif self.screen_state == 'PAUSED':
+                    if label == 'RESUME':
+                        self.screen_state = 'PLAYING'
+                    elif label == 'SETTINGS':
+                        self._settings_return = 'PAUSED'
+                        self.screen_state = 'SETTINGS'
+                    elif label == 'MAIN MENU':
+                        self.screen_state = 'MENU'
+                    elif label == 'QUIT':
+                        return 'quit'
+                elif self.screen_state == 'GAMEOVER':
+                    if label == 'PLAY AGAIN':
+                        self._start_new_game()
+                    elif label == 'MAIN MENU':
+                        self.screen_state = 'MENU'
+                elif self.screen_state == 'PLAYING' and label == 'PAUSE':
+                    self.screen_state = 'PAUSED'
+                return 'handled'
+        return None
 
     def run(self):
         running = True
@@ -74,21 +248,66 @@ class App:
             res = self.lifecycle.wait_if_paused(self.screen, self.clock)
             if res == 'quit':
                 break
+
+            if self.screen_state in ('MENU', 'SETTINGS', 'PAUSED', 'GAMEOVER'):
+                for event in pygame.event.get():
+                    if self.lifecycle.handle_event(event): continue
+                    if event.type == pygame.QUIT:
+                        running = False
+                        break
+                    if is_back_event(event):
+                        if self.screen_state == 'SETTINGS':
+                            self.screen_state = self._settings_return
+                        elif self.screen_state == 'PAUSED':
+                            self.screen_state = 'PLAYING'
+                        elif self.screen_state == 'GAMEOVER':
+                            self.screen_state = 'MENU'
+                        else:
+                            running = False
+                            break
+                    tap = None
+                    if event.type == pygame.FINGERUP and not is_edge_touch(event, bottom_margin=0.06, top_margin=0.02):
+                        tap = (event.x * RESOLUTION[0], event.y * RESOLUTION[1])
+                    elif event.type == pygame.MOUSEBUTTONUP and not getattr(event, 'touch', False):
+                        tap = event.pos
+                    if tap and self._handle_btn_tap(tap) == 'quit':
+                        running = False
+                        break
+
+                if self.screen_state == 'MENU':
+                    self._draw_menu()
+                elif self.screen_state == 'SETTINGS':
+                    self._draw_settings()
+                elif self.screen_state == 'PAUSED':
+                    self.virtual_screen.blit(self.bg, (0, 0))
+                    self.virtual_screen.blit(self.game_screen, (20, 20))
+                    self._draw_pause()
+                elif self.screen_state == 'GAMEOVER':
+                    self.virtual_screen.blit(self.bg, (0, 0))
+                    self.virtual_screen.blit(self.game_screen, (20, 20))
+                    self._draw_gameover()
+
+                pygame.display.flip()
+                self.clock.tick(60)
+                continue
+
+            # Active gameplay
             running = self.game.process_input(self.lifecycle)
-            
+            if not running:
+                # Back key during play opens Pause menu instead of closing instantly!
+                self.screen_state = 'PAUSED'
+                running = True
+                continue
+
             for _ in range(self.game.lines_cleared_this_frame):
-                pygame.time.wait(200)
+                pygame.time.wait(160)
 
             if not self.game.game_over_flag:
                 self.game.update()
             else:
-                for i_rect in self.game.grid:
-                    pygame.draw.rect(self.game_screen, (randrange(30, 256), randrange(30, 256), randrange(30, 256)), i_rect)
-                    self.virtual_screen.blit(self.game_screen, (20, 20))
-                    
-                    pygame.display.flip()
-                    self.clock.tick(60)
-                self.game.reset_game()
+                self.game.set_record()
+                self.screen_state = 'GAMEOVER'
+                continue
 
             self.virtual_screen.blit(self.bg, (0, 0))
             self.virtual_screen.blit(self.game_screen, (20, 20))
@@ -99,11 +318,19 @@ class App:
                 self.title_tetris, self.title_score, self.title_record
             )
 
+            # Subtle pause button in lower-right sidebar (clear of falling board & nav bar)
+            self._buttons.clear()
+            self._draw_neon_btn("PAUSE", pygame.Rect(496, 760, 210, 66), bg=(20, 26, 48), border=(0, 215, 255))
+
             pygame.display.flip()
             self.clock.tick(FPS)
 
+        self.game.set_record()
+        self._save_settings()
+        self.lifecycle.shutdown()
         pygame.quit()
         sys.exit()
+
 
 if __name__ == "__main__":
     app = App()
