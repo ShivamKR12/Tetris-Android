@@ -13,13 +13,11 @@ class App:
     def __init__(self):
         pygame.init()
 
-        info = pygame.display.Info()
-        self.window_width = info.current_w if info.current_w else RESOLUTION[0]
-        self.window_height = info.current_h if info.current_h else RESOLUTION[1]
-
-        self.screen = pygame.display.set_mode((self.window_width, self.window_height))
-        self.virtual_screen = pygame.Surface(RESOLUTION)
-        self.game_screen = pygame.Surface(GAME_RESOLUTION)
+        # Use GPU-scaled FULLSCREEN logical canvas (edge-to-edge, no per-frame CPU transform.scale)
+        self.screen = pygame.display.set_mode(RESOLUTION, pygame.SCALED | pygame.FULLSCREEN)
+        self.window_width, self.window_height = self.screen.get_size()
+        self.virtual_screen = self.screen
+        self.game_screen = pygame.Surface(GAME_RESOLUTION).convert()
         self.clock = pygame.time.Clock()
 
         # Set launcher icon
@@ -80,12 +78,8 @@ class App:
                     pygame.draw.rect(self.game_screen, (randrange(30, 256), randrange(30, 256), randrange(30, 256)), i_rect)
                     self.virtual_screen.blit(self.game_screen, (20, 20))
                     
-                    scaled_surface = pygame.transform.scale(self.virtual_screen, (self.scaled_width, self.scaled_height))
-                    self.screen.fill((0, 0, 0))
-                    self.screen.blit(scaled_surface, (self.margin_x, self.margin_y))
-                    
                     pygame.display.flip()
-                    self.clock.tick(200)
+                    self.clock.tick(60)
                 self.game.reset_game()
 
             self.virtual_screen.blit(self.bg, (0, 0))
@@ -97,10 +91,6 @@ class App:
                 self.title_tetris, self.title_score, self.title_record
             )
 
-            self.screen.fill((0, 0, 0))
-            scaled_surface = pygame.transform.scale(self.virtual_screen, (self.scaled_width, self.scaled_height))
-            self.screen.blit(scaled_surface, (self.margin_x, self.margin_y))
-            
             pygame.display.flip()
             self.clock.tick(FPS)
 
