@@ -7,6 +7,7 @@ from settings import (
     resource_path
 )
 from game import TetrisGame
+from android_lifecycle import LifecycleManager
 
 class App:
     """Core running application setup wrapper."""
@@ -50,6 +51,10 @@ class App:
         self.title_record = self.font.render('record:', True, pygame.Color('purple'))
 
         self.game = TetrisGame()
+        self.lifecycle = LifecycleManager(
+            has_audio=False,
+            on_pause=self.game.set_record,
+        )
 
     def calculate_scale_and_margins(self):
         """Calculates dynamic scale targets to eliminate layout distortion."""
@@ -66,7 +71,10 @@ class App:
     def run(self):
         running = True
         while running:
-            running = self.game.process_input()
+            res = self.lifecycle.wait_if_paused(self.screen, self.clock)
+            if res == 'quit':
+                break
+            running = self.game.process_input(self.lifecycle)
             
             for _ in range(self.game.lines_cleared_this_frame):
                 pygame.time.wait(200)

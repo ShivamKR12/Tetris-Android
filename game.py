@@ -3,6 +3,7 @@ from copy import deepcopy
 import pygame
 from settings import WIDTH, HEIGHT, TILE, SCORES_TABLE
 from tetromino import Tetromino
+from android_lifecycle import is_back_event, is_edge_touch
 
 class TetrisGame:
     """Manages the board state, scores, rules, and touch gestures."""
@@ -26,6 +27,7 @@ class TetrisGame:
         self.touch_start_x = 0
         self.touch_start_y = 0
         self.is_tap = False
+        self.ignored_fingers = set()
         
         self.game_over_flag = False
 
@@ -64,19 +66,27 @@ class TetrisGame:
                 return False
         return True
 
-    def process_input(self):
+    def process_input(self, lifecycle=None):
         dx, rotate_piece = 0, False
         
         for event in pygame.event.get():
-            if event.type == pygame.QUIT or (event.type == pygame.KEYDOWN and event.key == pygame.K_AC_BACK):
+            if lifecycle is not None and lifecycle.handle_event(event):
+                continue
+            if event.type == pygame.QUIT or is_back_event(event):
+                self.set_record()
                 return False
                 
             elif event.type == pygame.FINGERDOWN:
+                if is_edge_touch(event, bottom_margin=0.11, top_margin=0.04):
+                    self.ignored_fingers.add(event.finger_id)
+                    continue
                 self.touch_start_x = event.x
                 self.touch_start_y = event.y
                 self.is_tap = True
                 
             elif event.type == pygame.FINGERMOTION:
+                if event.finger_id in self.ignored_fingers:
+                    continue
                 diff_x = event.x - self.touch_start_x
                 diff_y = event.y - self.touch_start_y
                 
@@ -90,6 +100,9 @@ class TetrisGame:
                     self.is_tap = False
                     
             elif event.type == pygame.FINGERUP:
+                if event.finger_id in self.ignored_fingers:
+                    self.ignored_fingers.discard(event.finger_id)
+                    continue
                 if self.is_tap:
                     rotate_piece = True
                 self.animation_limit = 2000
