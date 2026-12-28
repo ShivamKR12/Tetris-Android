@@ -22,7 +22,7 @@ icon.adaptive_background.filename = %(source.dir)s/img/icon_bg.png
 
 # (str) Presplash of the application
 presplash.filename = %(source.dir)s/img/presplash.png
-android.presplash_color = #0A0C18
+android.presplash_color = #0D0F1A
 
 # (str) Application versioning
 version = 1.0
