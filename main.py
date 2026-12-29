@@ -63,10 +63,19 @@ class App:
         self.screen_state = 'MENU'  # 'MENU', 'SETTINGS', 'PLAYING', 'PAUSED', 'GAMEOVER_ANIM', 'GAMEOVER'
         self._settings_return = 'MENU'
         self._buttons = {}
+        self._pressed_pos = None
         self._pause_rect = pygame.Rect(496, 28, 228, 66)
         self._anim_idx = 0
         self._anim_hold = 0
         self._anim_colors = []
+        self._shade_menu = pygame.Surface(RESOLUTION, pygame.SRCALPHA, 32)
+        self._shade_menu.fill((8, 10, 24, 175))
+        self._shade_settings = pygame.Surface(RESOLUTION, pygame.SRCALPHA, 32)
+        self._shade_settings.fill((6, 8, 20, 205))
+        self._shade_pause = pygame.Surface(RESOLUTION, pygame.SRCALPHA, 32)
+        self._shade_pause.fill((8, 10, 24, 195))
+        self._shade_gameover = pygame.Surface(RESOLUTION, pygame.SRCALPHA, 32)
+        self._shade_gameover.fill((8, 8, 20, 205))
         self._social_icons = {}
         for _k in ('itch', 'github'):
             try:
@@ -75,19 +84,52 @@ class App:
             except Exception:
                 pass
 
+        self.sounds = {}
+        for _name, _fn in (('click', 'click.ogg'), ('drop', 'drop.ogg'), ('clear', 'clear.wav'), ('gameover', 'gameover.ogg'), ('bgm', 'bgm.ogg')):
+            try:
+                self.sounds[_name] = pygame.mixer.Sound(resource_path(f'audio/{_fn}'))
+            except Exception:
+                pass
+
         self.lifecycle = LifecycleManager(
-            has_audio=False,
+            has_audio=True,
             on_pause=self._on_pause,
+            on_volume_scale=lambda _s: self._apply_audio(),
         )
+        self._apply_audio()
+        if 'bgm' in self.sounds:
+            try:
+                self.sounds['bgm'].play(-1)
+            except Exception:
+                pass
+
+    def _apply_audio(self):
+        base = 1.0 if self.settings.get('sound', True) else 0.0
+        duck = self.lifecycle.volume_scale if hasattr(self, 'lifecycle') else 1.0
+        for name, snd in self.sounds.items():
+            try:
+                snd.set_volume(max(0.0, min(1.0, base * duck * (0.28 if name == 'bgm' else 0.85))))
+            except Exception:
+                pass
+
+    def _play_sfx(self, name):
+        snd = self.sounds.get(name)
+        if snd and self.settings.get('sound', True):
+            try:
+                snd.play()
+            except Exception:
+                pass
 
     def _load_settings(self):
-        defaults = {'speed': 'NORMAL'}
+        defaults = {'speed': 'NORMAL', 'sound': True}
         try:
             if os.path.exists(self.settings_path):
                 with open(self.settings_path, 'r', encoding='utf-8') as f:
                     data = json.load(f)
                     if data.get('speed') in SPEED_TABLE:
                         defaults['speed'] = data['speed']
+                    if 'sound' in data:
+                        defaults['sound'] = bool(data['sound'])
         except Exception:
             pass
         return defaults
@@ -120,17 +162,30 @@ class App:
         self.screen_state = 'PLAYING'
 
     def _draw_neon_btn(self, label, rect, bg=(22, 26, 48), border=(0, 215, 255), text_col=(255, 255, 255)):
-        pygame.draw.rect(self.virtual_screen, bg, rect, 0, 16)
-        pygame.draw.rect(self.virtual_screen, border, rect, 4, 16)
+        pressed = bool(self._pressed_pos and rect.collidepoint(self._pressed_pos))
+        elev = 6
+        if pressed:
+            face = rect.move(0, elev)
+            bg_c = tuple(min(255, c + 26) for c in bg)
+            b_c = tuple(min(255, c + 35) for c in border)
+        else:
+            lip_col = tuple(max(0, c // 2) for c in border)
+            pygame.draw.rect(self.virtual_screen, lip_col, rect.move(0, elev), 0, 16)
+            face = rect
+            bg_c = bg
+            b_c = border
+        pygame.draw.rect(self.virtual_screen, bg_c, face, 0, 16)
+        # Subtle neon arcade top gloss bar
+        gloss = pygame.Rect(face.left + 12, face.top + 6, max(1, face.width - 24), max(4, face.height // 4))
+        pygame.draw.rect(self.virtual_screen, tuple(min(255, c + 28) for c in bg_c), gloss, 0, 8)
+        pygame.draw.rect(self.virtual_screen, b_c, face, 4, 16)
         txt = self.small_font.render(label, True, text_col)
-        self.virtual_screen.blit(txt, txt.get_rect(center=rect.center))
+        self.virtual_screen.blit(txt, txt.get_rect(center=face.center))
         self._buttons[label] = rect
 
     def _draw_menu(self):
         self.virtual_screen.blit(self.bg, (0, 0))
-        shade = pygame.Surface(RESOLUTION, pygame.SRCALPHA, 32)
-        shade.fill((8, 10, 24, 175))
-        self.virtual_screen.blit(shade, (0, 0))
+        self.virtual_screen.blit(self._shade_menu, (0, 0))
 
         cx = RESOLUTION[0] // 2
         t_sh = self.main_font.render("TETRIS", True, (60, 24, 0))
@@ -164,28 +219,25 @@ class App:
 
     def _draw_settings(self):
         self.virtual_screen.blit(self.bg, (0, 0))
-        shade = pygame.Surface(RESOLUTION, pygame.SRCALPHA, 32)
-        shade.fill((6, 8, 20, 205))
-        self.virtual_screen.blit(shade, (0, 0))
+        self.virtual_screen.blit(self._shade_settings, (0, 0))
 
         cx = RESOLUTION[0] // 2
-        panel = pygame.Rect(cx - 270, 180, 540, 560)
+        panel = pygame.Rect(cx - 270, 150, 540, 650)
         pygame.draw.rect(self.virtual_screen, (16, 20, 38), panel, 0, 20)
         pygame.draw.rect(self.virtual_screen, (0, 215, 255), panel, 4, 20)
 
         t = self.font.render("SETTINGS", True, pygame.Color('darkorange'))
-        self.virtual_screen.blit(t, t.get_rect(center=(cx, 255)))
+        self.virtual_screen.blit(t, t.get_rect(center=(cx, 224)))
 
         self._buttons.clear()
-        bw, bh = 440, 86
-        self._draw_neon_btn(f"SPEED: {self.settings['speed']}", pygame.Rect(cx - bw // 2, 340, bw, bh))
-        self._draw_neon_btn("RESET RECORD", pygame.Rect(cx - bw // 2, 456, bw, bh), bg=(72, 28, 60), border=(220, 120, 255))
-        self._draw_neon_btn("BACK", pygame.Rect(cx - 150, 595, 300, 82), bg=(36, 42, 66), border=(255, 165, 0))
+        bw, bh = 440, 82
+        self._draw_neon_btn(f"SPEED: {self.settings['speed']}", pygame.Rect(cx - bw // 2, 298, bw, bh))
+        self._draw_neon_btn(f"SOUND: {'ON' if self.settings.get('sound', True) else 'OFF'}", pygame.Rect(cx - bw // 2, 404, bw, bh), bg=(28, 70, 48), border=(80, 255, 130))
+        self._draw_neon_btn("RESET RECORD", pygame.Rect(cx - bw // 2, 510, bw, bh), bg=(72, 28, 60), border=(220, 120, 255))
+        self._draw_neon_btn("BACK", pygame.Rect(cx - 150, 646, 300, 80), bg=(36, 42, 66), border=(255, 165, 0))
 
     def _draw_pause(self):
-        shade = pygame.Surface(RESOLUTION, pygame.SRCALPHA, 32)
-        shade.fill((8, 10, 24, 195))
-        self.virtual_screen.blit(shade, (0, 0))
+        self.virtual_screen.blit(self._shade_pause, (0, 0))
 
         cx = RESOLUTION[0] // 2
         t = self.main_font.render("PAUSED", True, (0, 225, 255))
@@ -199,9 +251,7 @@ class App:
         self._draw_neon_btn("QUIT", pygame.Rect(cx - bw // 2, 634, bw, bh), bg=(76, 26, 36), border=(255, 95, 110))
 
     def _draw_gameover(self):
-        shade = pygame.Surface(RESOLUTION, pygame.SRCALPHA, 32)
-        shade.fill((8, 8, 20, 205))
-        self.virtual_screen.blit(shade, (0, 0))
+        self.virtual_screen.blit(self._shade_gameover, (0, 0))
 
         cx = RESOLUTION[0] // 2
         t = self.main_font.render("GAME OVER", True, (255, 88, 96))
@@ -219,6 +269,7 @@ class App:
     def _handle_btn_tap(self, pos):
         for label, rect in list(self._buttons.items()):
             if rect.inflate(14, 14).collidepoint(pos):
+                self._play_sfx('click')
                 if self.screen_state == 'MENU':
                     if label == 'PLAY':
                         self._start_new_game()
@@ -235,6 +286,10 @@ class App:
                     if label.startswith('SPEED:'):
                         cycle = {'SLOW': 'NORMAL', 'NORMAL': 'FAST', 'FAST': 'SLOW'}
                         self.settings['speed'] = cycle[self.settings['speed']]
+                        self._save_settings()
+                    elif label.startswith('SOUND:'):
+                        self.settings['sound'] = not self.settings.get('sound', True)
+                        self._apply_audio()
                         self._save_settings()
                     elif label == 'RESET RECORD':
                         self.game.record = '0'
@@ -292,10 +347,16 @@ class App:
                         else:
                             running = False
                             break
+                    if event.type == pygame.FINGERDOWN and not is_edge_touch(event, bottom_margin=0.06, top_margin=0.02):
+                        self._pressed_pos = (event.x * RESOLUTION[0], event.y * RESOLUTION[1])
+                    elif event.type == pygame.MOUSEBUTTONDOWN and not getattr(event, 'touch', False):
+                        self._pressed_pos = event.pos
                     tap = None
                     if event.type == pygame.FINGERUP and not is_edge_touch(event, bottom_margin=0.06, top_margin=0.02):
+                        self._pressed_pos = None
                         tap = (event.x * RESOLUTION[0], event.y * RESOLUTION[1])
                     elif event.type == pygame.MOUSEBUTTONUP and not getattr(event, 'touch', False):
+                        self._pressed_pos = None
                         tap = event.pos
                     if tap and self._handle_btn_tap(tap) == 'quit':
                         running = False
@@ -361,12 +422,18 @@ class App:
                 running = True
                 continue
 
+            if self.game.lines_cleared_this_frame > 0:
+                self._play_sfx('clear')
             for _ in range(self.game.lines_cleared_this_frame):
                 pygame.time.wait(160)
 
             if not self.game.game_over_flag:
+                prev_piece = self.game.current_piece
                 self.game.update()
+                if self.game.current_piece is not prev_piece and not self.game.game_over_flag:
+                    self._play_sfx('drop')
             else:
+                self._play_sfx('gameover')
                 self.game.set_record()
                 self._anim_idx = 0
                 self._anim_hold = 0
