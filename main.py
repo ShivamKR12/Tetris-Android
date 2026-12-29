@@ -60,9 +60,13 @@ class App:
         self.settings = self._load_settings()
 
         self.game = TetrisGame()
-        self.screen_state = 'MENU'  # 'MENU', 'SETTINGS', 'PLAYING', 'PAUSED', 'GAMEOVER'
+        self.screen_state = 'MENU'  # 'MENU', 'SETTINGS', 'PLAYING', 'PAUSED', 'GAMEOVER_ANIM', 'GAMEOVER'
         self._settings_return = 'MENU'
         self._buttons = {}
+        self._pause_rect = pygame.Rect(496, 28, 228, 66)
+        self._anim_idx = 0
+        self._anim_hold = 0
+        self._anim_colors = []
 
         self.lifecycle = LifecycleManager(
             has_audio=False,
@@ -291,11 +295,46 @@ class App:
                 self.clock.tick(60)
                 continue
 
+            if self.screen_state == 'GAMEOVER_ANIM':
+                for event in pygame.event.get():
+                    if self.lifecycle.handle_event(event): continue
+                    if event.type == pygame.QUIT:
+                        running = False
+                        break
+
+                self.virtual_screen.blit(self.bg, (0, 0))
+                self.game_screen.blit(self.game_bg, (0, 0))
+                self.game.draw(
+                    self.game_screen, self.virtual_screen, self.font, self.main_font,
+                    self.title_tetris, self.title_score, self.title_record
+                )
+                # Paint colorful rainbow wave across the grid cells (classic reset animation)
+                total_cells = len(self.game.grid)
+                if self._anim_idx < total_cells:
+                    self._anim_idx = min(total_cells, self._anim_idx + 4)
+                else:
+                    self._anim_hold += 1
+
+                for i in range(self._anim_idx):
+                    pygame.draw.rect(self.game_screen, self._anim_colors[i], self.game.grid[i])
+
+                self.virtual_screen.blit(self.game_screen, (20, 20))
+                self._draw_neon_btn("PAUSE", self._pause_rect, bg=(20, 26, 48), border=(0, 215, 255))
+
+                if self._anim_idx >= total_cells and self._anim_hold >= 14:
+                    self.screen_state = 'GAMEOVER'
+
+                pygame.display.flip()
+                self.clock.tick(60)
+                continue
+
             # Active gameplay
-            running = self.game.process_input(self.lifecycle)
-            if not running:
-                # Back key during play opens Pause menu instead of closing instantly!
+            inp = self.game.process_input(self.lifecycle, pause_rect=self._pause_rect)
+            if inp == 'pause' or not inp:
+                # Top-right PAUSE button or Back key opens Pause menu
                 self.screen_state = 'PAUSED'
+                self.game.is_tap = False
+                self.game.ignored_fingers.clear()
                 running = True
                 continue
 
@@ -306,21 +345,27 @@ class App:
                 self.game.update()
             else:
                 self.game.set_record()
-                self.screen_state = 'GAMEOVER'
+                self._anim_idx = 0
+                self._anim_hold = 0
+                self._anim_colors = [
+                    (randrange(60, 256), randrange(60, 256), randrange(60, 256))
+                    for _ in range(len(self.game.grid))
+                ]
+                self.screen_state = 'GAMEOVER_ANIM'
                 continue
 
             self.virtual_screen.blit(self.bg, (0, 0))
-            self.virtual_screen.blit(self.game_screen, (20, 20))
             self.game_screen.blit(self.game_bg, (0, 0))
 
             self.game.draw(
                 self.game_screen, self.virtual_screen, self.font, self.main_font,
                 self.title_tetris, self.title_score, self.title_record
             )
+            self.virtual_screen.blit(self.game_screen, (20, 20))
 
-            # Subtle pause button in lower-right sidebar (clear of falling board & nav bar)
+            # Pause button moved to top-right above TETRIS title & next piece
             self._buttons.clear()
-            self._draw_neon_btn("PAUSE", pygame.Rect(496, 760, 210, 66), bg=(20, 26, 48), border=(0, 215, 255))
+            self._draw_neon_btn("PAUSE", self._pause_rect, bg=(20, 26, 48), border=(0, 215, 255))
 
             pygame.display.flip()
             self.clock.tick(FPS)
