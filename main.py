@@ -9,7 +9,7 @@ from settings import (
     resource_path
 )
 from game import TetrisGame
-from android_lifecycle import LifecycleManager, is_back_event, is_edge_touch
+from android_lifecycle import LifecycleManager, is_back_event, is_edge_touch, open_url
 
 SPEED_TABLE = {'SLOW': 42, 'NORMAL': 60, 'FAST': 88}
 
@@ -67,6 +67,13 @@ class App:
         self._anim_idx = 0
         self._anim_hold = 0
         self._anim_colors = []
+        self._social_icons = {}
+        for _k in ('itch', 'github'):
+            try:
+                _s = pygame.image.load(resource_path(f'img/social/{_k}.png')).convert_alpha()
+                self._social_icons[_k] = pygame.transform.scale(_s, (78, 78))
+            except Exception:
+                pass
 
         self.lifecycle = LifecycleManager(
             has_audio=False,
@@ -146,6 +153,14 @@ class App:
         self._draw_neon_btn("PLAY", pygame.Rect(cx - bw // 2, 415, bw, bh), bg=(28, 70, 48), border=(80, 255, 130))
         self._draw_neon_btn("SETTINGS", pygame.Rect(cx - bw // 2, 535, bw, bh), bg=(24, 40, 72), border=(0, 215, 255))
         self._draw_neon_btn("QUIT", pygame.Rect(cx - bw // 2, 655, bw, bh), bg=(76, 26, 36), border=(255, 95, 110))
+        if 'itch' in self._social_icons:
+            _ir = self._social_icons['itch'].get_rect(center=(cx - 72, 818))
+            self.virtual_screen.blit(self._social_icons['itch'], _ir)
+            self._buttons['__ITCH__'] = _ir.inflate(16, 16)
+        if 'github' in self._social_icons:
+            _gr = self._social_icons['github'].get_rect(center=(cx + 72, 818))
+            self.virtual_screen.blit(self._social_icons['github'], _gr)
+            self._buttons['__GITHUB__'] = _gr.inflate(16, 16)
 
     def _draw_settings(self):
         self.virtual_screen.blit(self.bg, (0, 0))
@@ -212,6 +227,10 @@ class App:
                         self.screen_state = 'SETTINGS'
                     elif label == 'QUIT':
                         return 'quit'
+                    elif label == '__ITCH__':
+                        open_url('https://shivamkr12.itch.io/')
+                    elif label == '__GITHUB__':
+                        open_url('https://github.com/ShivamKR12/Tetris-Android')
                 elif self.screen_state == 'SETTINGS':
                     if label.startswith('SPEED:'):
                         cycle = {'SLOW': 'NORMAL', 'NORMAL': 'FAST', 'FAST': 'SLOW'}
@@ -236,6 +255,10 @@ class App:
                         self.screen_state = 'MENU'
                     elif label == 'QUIT':
                         return 'quit'
+                    elif label == '__ITCH__':
+                        open_url('https://shivamkr12.itch.io/')
+                    elif label == '__GITHUB__':
+                        open_url('https://github.com/ShivamKR12/Tetris-Android')
                 elif self.screen_state == 'GAMEOVER':
                     if label == 'PLAY AGAIN':
                         self._start_new_game()
