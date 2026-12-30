@@ -8,6 +8,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and vers
 ### Added
 - Complete version control & release governance (`.gitignore`, `.gitattributes`, `VERSIONING.md`, `CONTRIBUTING.md`, `CHANGELOG.md`).
 
+## [2.2.0] - 2026-12-30
+
+### Added & Fixed
+- Added pre-baked seamless dimmed space-nebula full-screen backdrop with cyan border frame around the centered `750x940` playfield (zero black bars).
+- Updated menu, pause, game-over, and gameplay `process_input()` coordinate transforms for the offset centered viewport.
+
 ## [2.1.0] - 2026-12-30
 
 ### Changed & Added

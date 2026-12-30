@@ -66,8 +66,10 @@ class TetrisGame:
                 return False
         return True
 
-    def process_input(self, lifecycle=None, pause_rect=None):
+    def process_input(self, lifecycle=None, pause_rect=None, view_size=(750, 940), view_offset=(0, 0)):
         dx, rotate_piece = 0, False
+        vw, vh = view_size
+        ox, oy = view_offset
         
         for event in pygame.event.get():
             if lifecycle is not None and lifecycle.handle_event(event):
@@ -77,13 +79,13 @@ class TetrisGame:
                 return False
                 
             elif event.type == pygame.FINGERDOWN:
-                px = event.x * 750
-                py = event.y * 940
+                px = event.x * vw - ox
+                py = event.y * vh - oy
                 if pause_rect is not None and pause_rect.inflate(22, 22).collidepoint(px, py):
                     self.is_tap = False
                     self.ignored_fingers.add(event.finger_id)
                     return 'pause'
-                if is_edge_touch(event, bottom_margin=0.11, top_margin=0.04):
+                if is_edge_touch(event, bottom_margin=0.09, top_margin=0.03):
                     self.ignored_fingers.add(event.finger_id)
                     continue
                 self.touch_start_x = event.x
@@ -91,7 +93,8 @@ class TetrisGame:
                 self.is_tap = True
 
             elif event.type == pygame.MOUSEBUTTONUP and not getattr(event, 'touch', False):
-                if pause_rect is not None and pause_rect.inflate(16, 16).collidepoint(event.pos):
+                mpos = (event.pos[0] - ox, event.pos[1] - oy)
+                if pause_rect is not None and pause_rect.inflate(16, 16).collidepoint(mpos):
                     return 'pause'
                 
             elif event.type == pygame.FINGERMOTION:

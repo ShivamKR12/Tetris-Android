@@ -20,9 +20,21 @@ class App:
     def __init__(self):
         pygame.init()
 
-        self.screen = pygame.display.set_mode(RESOLUTION, pygame.SCALED | pygame.FULLSCREEN)
+        _info = pygame.display.Info()
+        _pw = _info.current_w if _info.current_w > 0 else 1080
+        _ph = _info.current_h if _info.current_h > 0 else 2340
+        if _ph >= _pw:
+            self.full_w = RESOLUTION[0]
+            self.full_h = max(RESOLUTION[1], int(round(RESOLUTION[0] * (_ph / float(_pw)))))
+        else:
+            self.full_h = RESOLUTION[1]
+            self.full_w = max(RESOLUTION[0], int(round(RESOLUTION[1] * (_pw / float(_ph)))))
+        self.offset_x = (self.full_w - RESOLUTION[0]) // 2
+        self.offset_y = (self.full_h - RESOLUTION[1]) // 2
+
+        self.screen = pygame.display.set_mode((self.full_w, self.full_h), pygame.SCALED | pygame.FULLSCREEN)
         self.window_width, self.window_height = self.screen.get_size()
-        self.virtual_screen = self.screen
+        self.virtual_screen = pygame.Surface(RESOLUTION).convert()
         self.game_screen = pygame.Surface(GAME_RESOLUTION).convert()
         self.clock = pygame.time.Clock()
 
@@ -42,6 +54,14 @@ class App:
             self.bg.fill((16, 18, 32))
             self.game_bg = pygame.Surface(GAME_RESOLUTION)
             self.game_bg.fill((5, 5, 12))
+
+        # Pre-baked seamless full-screen space backdrop (zero black bars on tall phones!)
+        self._outer_bg = pygame.transform.smoothscale(self.bg, (self.full_w, self.full_h)).convert()
+        _outer_dim = pygame.Surface((self.full_w, self.full_h), pygame.SRCALPHA, 32)
+        _outer_dim.fill((6, 8, 22, 130))
+        self._outer_bg.blit(_outer_dim, (0, 0))
+        _frame = pygame.Rect(self.offset_x - 3, self.offset_y - 3, RESOLUTION[0] + 6, RESOLUTION[1] + 6)
+        pygame.draw.rect(self._outer_bg, (0, 175, 220), _frame, 2, 10)
 
         try:
             self.main_font = pygame.font.Font(resource_path('font/font.ttf'), 65)
@@ -347,17 +367,17 @@ class App:
                         else:
                             running = False
                             break
-                    if event.type == pygame.FINGERDOWN and not is_edge_touch(event, bottom_margin=0.06, top_margin=0.02):
-                        self._pressed_pos = (event.x * RESOLUTION[0], event.y * RESOLUTION[1])
-                    elif event.type == pygame.MOUSEBUTTONDOWN and not getattr(event, 'touch', False):
-                        self._pressed_pos = event.pos
                     tap = None
-                    if event.type == pygame.FINGERUP and not is_edge_touch(event, bottom_margin=0.06, top_margin=0.02):
+                    if event.type == pygame.FINGERUP and not is_edge_touch(event, bottom_margin=0.05, top_margin=0.02):
                         self._pressed_pos = None
-                        tap = (event.x * RESOLUTION[0], event.y * RESOLUTION[1])
+                        tap = (event.x * self.full_w - self.offset_x, event.y * self.full_h - self.offset_y)
                     elif event.type == pygame.MOUSEBUTTONUP and not getattr(event, 'touch', False):
                         self._pressed_pos = None
-                        tap = event.pos
+                        tap = (event.pos[0] - self.offset_x, event.pos[1] - self.offset_y)
+                    if event.type == pygame.FINGERDOWN and not is_edge_touch(event, bottom_margin=0.05, top_margin=0.02):
+                        self._pressed_pos = (event.x * self.full_w - self.offset_x, event.y * self.full_h - self.offset_y)
+                    elif event.type == pygame.MOUSEBUTTONDOWN and not getattr(event, 'touch', False):
+                        self._pressed_pos = (event.pos[0] - self.offset_x, event.pos[1] - self.offset_y)
                     if tap and self._handle_btn_tap(tap) == 'quit':
                         running = False
                         break
@@ -375,6 +395,8 @@ class App:
                     self.virtual_screen.blit(self.game_screen, (20, 20))
                     self._draw_gameover()
 
+                self.screen.blit(self._outer_bg, (0, 0))
+                self.screen.blit(self.virtual_screen, (self.offset_x, self.offset_y))
                 pygame.display.flip()
                 self.clock.tick(60)
                 continue
@@ -408,12 +430,18 @@ class App:
                 if self._anim_idx >= total_cells and self._anim_hold >= 14:
                     self.screen_state = 'GAMEOVER'
 
+                self.screen.blit(self._outer_bg, (0, 0))
+                self.screen.blit(self.virtual_screen, (self.offset_x, self.offset_y))
                 pygame.display.flip()
                 self.clock.tick(60)
                 continue
 
             # Active gameplay
-            inp = self.game.process_input(self.lifecycle, pause_rect=self._pause_rect)
+            inp = self.game.process_input(
+                self.lifecycle, pause_rect=self._pause_rect,
+                view_size=(self.full_w, self.full_h),
+                view_offset=(self.offset_x, self.offset_y),
+            )
             if inp == 'pause' or not inp:
                 # Top-right PAUSE button or Back key opens Pause menu
                 self.screen_state = 'PAUSED'
@@ -457,6 +485,8 @@ class App:
             self._buttons.clear()
             self._draw_neon_btn("PAUSE", self._pause_rect, bg=(20, 26, 48), border=(0, 215, 255))
 
+            self.screen.blit(self._outer_bg, (0, 0))
+            self.screen.blit(self.virtual_screen, (self.offset_x, self.offset_y))
             pygame.display.flip()
             self.clock.tick(FPS)
 
